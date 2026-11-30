@@ -364,10 +364,61 @@ function Install-WifiProfile {
     }
 }
 
+function Request-ProfileConnection {
+    param([guid]$InterfaceGuid, [string]$ProfileName)
+    if (-not ('FailoverWlan' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class FailoverWlan {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ConnectionParameters {
+        public int Mode;
+        public string Profile;
+        public IntPtr Ssid;
+        public IntPtr BssidList;
+        public int BssType;
+        public uint Flags;
+    }
+    [DllImport("wlanapi.dll")]
+    private static extern uint WlanOpenHandle(uint version, IntPtr reserved,
+        out uint negotiated, out IntPtr handle);
+    [DllImport("wlanapi.dll")]
+    private static extern uint WlanConnect(IntPtr handle, ref Guid adapter,
+        ref ConnectionParameters parameters, IntPtr reserved);
+    [DllImport("wlanapi.dll")]
+    private static extern uint WlanCloseHandle(IntPtr handle, IntPtr reserved);
+
+    public static uint Connect(Guid adapter, string profile) {
+        IntPtr handle;
+        uint negotiated;
+        uint result = WlanOpenHandle(2, IntPtr.Zero, out negotiated, out handle);
+        if (result != 0) return result;
+        try {
+            // Profile mode (0) on an infrastructure network (1).
+            var parameters = new ConnectionParameters { Profile = profile, BssType = 1 };
+            return WlanConnect(handle, ref adapter, ref parameters, IntPtr.Zero);
+        } finally {
+            WlanCloseHandle(handle, IntPtr.Zero);
+        }
+    }
+}
+'@
+    }
+    return [FailoverWlan]::Connect($InterfaceGuid, $ProfileName)
+}
+
 function Connect-Wifi {
     param($Adapter, [string]$ProfileName)
     $out = netsh wlan connect name="$ProfileName" interface="$($Adapter.Name)"
-    if ($LASTEXITCODE -ne 0) { Dbg "netsh wlan connect: $($out -join ' ')"; return $false }
+    if ($LASTEXITCODE -ne 0) {
+        $errorCode = Request-ProfileConnection $Adapter.InterfaceGuid $ProfileName
+        if ($errorCode -ne 0) {
+            Warn "Windows could not connect profile '$ProfileName' (WLAN error $errorCode)"
+            return $false
+        }
+    }
     $deadline = (Get-UnixNow) + $WIFI_CONNECT_TIMEOUT
     while ((Get-UnixNow) -lt $deadline) {
         Start-Sleep -Seconds 2

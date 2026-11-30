@@ -82,9 +82,10 @@ is up but useless. The port maps the Linux mechanics onto Windows natives:
 - **Demote, don't down** — the ethernet **interface metric** is raised
   (10 → 5000) via `Set-NetIPInterface`; the wire keeps its IP, so LAN, RDP and
   SSH stay reachable on it the whole time.
-- **WiFi via `netsh wlan`** — the daemon writes its own WLAN profiles
-  (`nf-` prefixed, `connectionMode=manual` so only it uses them); `@saved`
-  reuses profiles Windows already stores.
+- **WiFi profiles** — the daemon creates manual `nf-` profiles or reuses
+  an existing Windows profile with `@saved`. If `netsh wlan connect` fails,
+  it retries the named profile through the Windows WLAN API. See the
+  [Windows guide for failover with Location services off](windows/RUNNING.md#wifi-failover-with-location-services-off).
 - **Runs as a SYSTEM scheduled task** (`net-failover`) from boot, with
   restart-on-failure — the native, dependency-free service equivalent.
 

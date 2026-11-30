@@ -107,6 +107,24 @@ safe: the rules only block *outbound* web and ICMP on that adapter, and your
 inbound session is unaffected. The rules do persist until removed, though —
 don't forget the `Remove-NetFirewallRule` line.
 
+### WiFi failover with Location services off
+
+On Windows 11, `netsh wlan show networks` can report “Access is denied.”
+Even `netsh wlan connect` can fail with `WlanGetAvailableNetworkList` error 5
+when connecting to a saved profile. This also affects the SYSTEM task.
+
+When the scan returns no SSIDs, the daemon tries the configured list in order.
+If `netsh wlan connect` fails, it asks Windows to connect to the named profile
+on the selected adapter using [WlanConnect](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanconnect).
+It then waits for association and an IPv4 address and probes internet access
+over WiFi. Location services can stay off.
+
+To verify with an existing profile, run `netsh wlan show profiles` and add
+`YourSSID|@saved` to `networks.conf` using the SSID of an all-user profile.
+During the failover test above, watch the daemon log for `trying WiFi`,
+then `'<SSID>': online`. After restoring ethernet, confirm that
+`net-failover -Status` reports `ethernet`.
+
 ## Notes
 
 - Install, uninstall and `-Once` need an **elevated** shell; `-Status`,
@@ -119,12 +137,8 @@ don't forget the `Remove-NetFirewallRule` line.
 - The daemon runs as the SYSTEM scheduled task **`net-failover`** from boot;
   its log is `C:\ProgramData\net-failover\log\net-failover.log` (the
   `journalctl -f` equivalent is `Get-Content <log> -Wait`).
-- Windows 11 gates WiFi scan *results* behind **Location services** — with
-  Location off, even elevated shells (and the SYSTEM daemon) get an empty
-  list. Failover still works: an empty scan makes the daemon try your
-  configured networks blind. Turn Location on (Settings → Privacy & security →
-  Location) if you want `-Scan` output and in-range filtering, which avoids
-  pointless connect attempts on out-of-range entries.
+- To see nearby networks with `-Scan` on Windows 11, enable Location services
+  under Settings → Privacy & security → Location.
 
 ## Uninstall
 
