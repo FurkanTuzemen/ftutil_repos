@@ -1,0 +1,13 @@
+[Unit]
+Description=Private bridge for ftLanRouter Wi-Fi backup
+After=NetworkManager.service nftables.service
+Before=libvirtd.service libvirt-guests.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/etc/ftlan-wifi/bridge
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target libvirtd.service libvirt-guests.service

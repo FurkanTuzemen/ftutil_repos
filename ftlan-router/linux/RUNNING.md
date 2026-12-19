@@ -18,7 +18,7 @@ If the old card is unavailable, write an inventory using this format. Replace ev
 lan 02:11:22:33:44:01
 vdsl 02:11:22:33:44:02
 5g 02:11:22:33:44:03
-policy auto
+policy prefer5g
 device Office-PC 192.168.50.120 02:11:22:33:44:04
 ```
 
@@ -38,6 +38,45 @@ Copy the inventory onto the new Pi before running the last command. If using a t
 
 If a download or Tailscale login is interrupted, rerun the same command on the replacement Pi. Keep its private state in `/var/lib/ftlan-router`. Reruns preserve credentials, VM disk and the WAN preference selected since installation. Adding device rows updates the corresponding reservations and cards. Removing a row does not delete an existing device. If replacing an adapter, update its role's MAC in the inventory before rerunning. Bootstrap detects the original hand-built VM and exits before adopting it. Test rebuilds on a spare card or Pi with an isolated switch.
 
+### Include a permanent Wi-Fi backup on a fresh build
+
+Choose this option **before the first bootstrap**. Use an existing NetworkManager
+connection on `wlan0` for the VDSL gateway at `192.168.1.1`. Confirm it can
+autoconnect, receives a default route and uses a metric between 50 and 1000.
+Keep this profile available for management. Use the connection name in this
+version of the bootstrap command.
+
+```bash
+nmcli -f NAME,TYPE,DEVICE connection show
+sudo bash bootstrap.sh ~/ftlan-inventory.txt --wifi-profile 'saved VDSL profile name'
+```
+
+For 5G first, check that the inventory contains `policy prefer5g`. The
+guest will prefer the wired SIM router, fall back to VDSL over Wi-Fi, and
+use VDSL Ethernet last. A saved `policy auto` selects VDSL Ethernet first.
+A later dashboard change persists on the guest. Export the inventory again
+after changing the preference to capture it for a future build.
+
+The installer records the original profile UUID locally, clones the connection
+as `ftlan-vdsl-5ghz`, prefers 5 GHz on the next association and keeps the
+original profile available. It leaves the active SSH connection alone.
+Credentials stay in NetworkManager. Recreate the saved profile after reimaging.
+The inventory contains no wireless credentials. Reruns remember the choice.
+A three-NIC VM already on disk needs a separate migration or a fresh image.
+Keep an existing hand-built router running on its own configuration.
+
+Use a dedicated Pi with free `br-ftwifi`, subnet `172.29.253.0/30`, routing
+table 3099, rule priority 5100 and nftables table `ip ftlan_wifi`. The relay
+permits return traffic to the guest and drops other forwarding from `wlan0`.
+Check for overlapping subnets or other forwarding services before installation.
+Keep wired VDSL healthy for the first guest package download. If the cable is
+faulty, disconnect it during provisioning so the guest can use the relay.
+
+The installer enables two systemd services and installs the Linux
+`net-failover` daemon. Its host overrides in `/etc/net-failover/config.d/ftlan.conf`
+keep NetworkManager in charge of the shared radio. The Pi prefers `br-lan`
+at metric 50 and can demote it to 1000 to retain management access via Wi-Fi.
+
 ## 3. Use the router and dashboard
 
 ```bash
@@ -56,10 +95,34 @@ Open **https://192.168.50.1/** for LuCI. The rebuilt guest's login is `root`; it
 
 ## 4. Verify a rebuild
 
-1. Run `sudo virsh -c qemu:///system dominfo ftLanRouter` and confirm the guest is running with autostart enabled. Run `bridge link` and confirm one physical adapter and one VM interface are attached to each bridge.
+1. Run `sudo virsh -c qemu:///system dominfo ftLanRouter` and confirm the guest is running with autostart enabled. Run `bridge link` and confirm one physical adapter and one VM interface are attached to each physical bridge. The optional `br-ftwifi` has only a VM interface.
 2. Run `sudo ftwan status`. Both `wan` and `cell` should be online. On a wired PC, confirm its reserved IP, gateway and DNS at `192.168.50.1`, then open a new HTTPS connection. On the Pi, `curl -4 --interface br-lan https://example.com/` checks the routed LAN path.
 3. Select `auto`. Unplug the DSL phone cable while leaving the Keenetic powered. Wait for mwan3 to report VDSL offline and `auto` on `cell`. Open a fresh connection from the PC. Reconnect DSL, wait for synchronization and verify failback. Repeat with 5G as preferred if needed.
 4. Verify each UpSnap PC card while the PC is awake. Sleep a PC and wake it from a second device. Test full shutdown separately if needed.
 5. Reboot the Pi during a maintenance window. Repeat the bridge, guest, dual-WAN, wired-client and dashboard checks. If USB interface numbers swap, the MAC-bound profiles should still attach to the same bridges.
+
+### Verify the relay
+
+```bash
+systemctl is-active ftlan-wifi-bridge ftlan-wifi-relay net-failover
+sudo virsh -c qemu:///system domiflist ftLanRouter --inactive
+ip -4 rule show
+ip -4 route show table 3099
+sudo nft list table ip ftlan_wifi
+sudo ftwan status
+```
+
+The fourth NIC should be on `br-ftwifi`. With the saved profile active, expect
+a default via `192.168.1.1` on `wlan0` and an unreachable fallback. In a
+maintenance window select `auto`, unplug only the VDSL Ethernet cable and
+confirm a **new** client connection uses `wifibak`. Disconnect DSL at the
+modem to test cellular failover if mobile data is available. Restore the DSL
+line, then Ethernet, and verify return to each higher-priority healthy path.
+To check 5G first, select `sudo ftwan 5g` and confirm that `prefer5g` uses
+`cell`. Temporarily disconnect the 5G Ethernet cable during maintenance.
+With both VDSL paths healthy, `wifibak` should win. Reconnect 5G, confirm
+new connections return to `cell` and leave the intended preference selected.
+Repeat after a planned host reboot. See [the recovery guide](RECOVERY.md)
+for separate gateway and internet checks.
 
 If the gateway fails, use the separately configured management Wi-Fi or the local console. Inspect `nmcli connection show --active`, `sudo virsh -c qemu:///system list --all` and `journalctl -u ftlan-upsnap`. A PC with a `192.168.1.x` or `192.168.31.x` lease usually indicates that an upstream LAN was plugged directly into the switch.

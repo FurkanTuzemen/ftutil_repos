@@ -4,12 +4,24 @@ set -u
 M="${MOCK_DIR:?MOCK_DIR not set}"
 
 iface=""
+size=""
+count=""
 prev=""
 for a in "$@"; do
     [ "$prev" = "-I" ] && iface="$a"
+    [ "$prev" = "-s" ] && size="$a"
+    [ "$prev" = "-c" ] && count="$a"
     prev="$a"
 done
 
 echo "ping iface=$iface" >>"$M/ping.log"
+
+if [[ $size == 1200 && $count == 5 ]]; then
+    replies=$(cat "$M/large_$iface" 2>/dev/null || echo 0)
+    echo "5 packets transmitted, $replies received, 0% packet loss"
+    # ping -w exits nonzero for any missing replies.
+    [[ $replies == 5 ]]
+    exit $?
+fi
 
 [ "$(cat "$M/ping_$iface" 2>/dev/null || echo fail)" = "ok" ]

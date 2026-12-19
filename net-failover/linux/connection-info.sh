@@ -25,6 +25,9 @@ wifi_iface=wlan0
 if [[ -r "$CONF_DIR/config" ]]; then
     # shellcheck source=/dev/null
     . "$CONF_DIR/config" 2>/dev/null || true
+    for override in "$CONF_DIR"/config.d/*.conf; do
+        [[ -r "$override" ]] && . "$override"
+    done
     eth_iface="${ETH_IFACE:-eth0}"
     wifi_iface="${WIFI_IFACE:-wlan0}"
 fi
@@ -48,7 +51,7 @@ echo ""
 echo "  Interfaces:"
 if command -v nmcli >/dev/null 2>&1; then
     nmcli -t -f DEVICE,TYPE,STATE dev status 2>/dev/null \
-        | awk -F: '$2=="ethernet"||$2=="wifi"{printf "    %-8s %-9s %s\n",$1,$2,$3}'
+        | awk -F: -v wired="$eth_iface" '$1==wired||$2=="ethernet"||$2=="wifi"{printf "    %-8s %-9s %s\n",$1,$2,$3}'
 fi
 echo ""
 
@@ -57,7 +60,9 @@ ip route show default 2>/dev/null | sed 's/^/    /'
 echo ""
 
 echo "  WiFi fallback order:"
-if [[ -r "$CONF_DIR/networks.conf" ]]; then
+if [[ ${MANAGE_WIFI:-yes} == no ]]; then
+    echo "    NetworkManager selects saved profiles."
+elif [[ -r "$CONF_DIR/networks.conf" ]]; then
     n=0
     while IFS='|' read -r ssid _rest; do
         case "$ssid" in ''|'#'*) continue ;; esac

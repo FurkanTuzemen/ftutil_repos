@@ -5,7 +5,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 source "$here/../../lib/linux/common.sh"
 source "$here/inventory.sh"
 require_root
-[[ $# == 1 ]] || { echo "Usage: sudo $0 INVENTORY" >&2; exit 2; }
+if [[ $# != 1 && ! ( $# == 3 && $2 == --wifi-profile && -n $3 ) ]]; then
+    echo "Usage: sudo $0 INVENTORY [--wifi-profile NAME]" >&2
+    exit 2
+fi
+declare -A adapters
+declare -a devices
+declare policy
 read_inventory "$1" || { echo 'Invalid router inventory. See RUNNING.md.' >&2; exit 2; }
 source /etc/os-release
 [[ $(uname -m) == aarch64 && ${VERSION_CODENAME:-} == trixie && -c /dev/kvm ]]
@@ -18,6 +24,19 @@ virsh_sys() { virsh -c qemu:///system "$@"; }
 if [[ ! -f $state/managed ]] && { [[ -e $disk ]] || { command_exists virsh && virsh_sys dominfo "$vm" >/dev/null 2>&1; }; }; then
     echo 'An existing router was found. Use export-inventory.sh on it and bootstrap a fresh installation.' >&2
     exit 1
+fi
+
+# First boot configures OpenWrt by NIC identity. Never change a running
+# three-port installation into a four-port one during a bootstrap rerun.
+wifi_network=()
+wifi_packages=()
+if [[ -s $state/wifi-profile || $# == 3 ]]; then
+    if [[ ! -s $state/wifi-profile ]] && { [[ -e $disk ]] || { command_exists virsh && virsh_sys dominfo "$vm" >/dev/null 2>&1; }; }; then
+        echo 'The Wi-Fi relay must be selected before creating the guest image. See RUNNING.md.' >&2
+        exit 1
+    fi
+    wifi_packages=(iw nftables iproute2 iputils-ping)
+    wifi_network=(--network "bridge=br-ftwifi,model=virtio,mac=52:54:00:50:00:04")
 fi
 
 # Resolve all three physical ports before changing any connection.
@@ -39,12 +58,15 @@ if ! command_exists tailscale; then
 fi
 apt-get update
 apt-get install -y --no-install-recommends network-manager tailscale qemu-system-arm qemu-utils qemu-efi-aarch64 \
-    libvirt-daemon-system libvirt-clients virtinst e2fsprogs openssh-client openssl curl python3 unzip nmap busybox wakeonlan
+    libvirt-daemon-system libvirt-clients virtinst e2fsprogs openssh-client openssl curl python3 unzip nmap busybox wakeonlan "${wifi_packages[@]}"
 systemctl enable --now libvirtd.socket tailscaled
 if ! tailscale ip -4 >/dev/null 2>&1; then
     tailscale up --accept-dns=false --accept-routes=false
 fi
 umask 077
+if (( ${#wifi_network[@]} )); then
+    bash "$here/setup-wifi.sh" "${3:-}"
+fi
 if [[ ! -f $state/admin-key ]]; then ssh-keygen -q -t ed25519 -N '' -f "$state/admin-key"; fi
 if [[ ! -s $state/luci-password ]]; then openssl rand -hex 20 > "$state/luci-password"; fi
 if [[ ! -e $disk ]]; then
@@ -83,7 +105,8 @@ if ! virsh_sys dominfo "$vm" >/dev/null 2>&1; then
         --disk "path=$disk,bus=virtio,format=qcow2" \
         --network bridge=br-lan,model=virtio,mac=52:54:00:50:00:01 \
         --network bridge=br-vdsl,model=virtio,mac=52:54:00:50:00:02 \
-        --network bridge=br-5g,model=virtio,mac=52:54:00:50:00:03
+        --network bridge=br-5g,model=virtio,mac=52:54:00:50:00:03 \
+        "${wifi_network[@]}"
 fi
 virsh_sys autostart "$vm"
 [[ $(virsh_sys domstate "$vm") == running ]] || virsh_sys start "$vm"
@@ -103,6 +126,9 @@ for attempt in 1 2 3; do
 done
 if [[ ! -e $state/mwan-configured ]]; then
     router 'cat >/tmp/ftlan-mwan3 && mv /tmp/ftlan-mwan3 /etc/config/mwan3' < "$here/assets/mwan3.conf"
+    if (( ${#wifi_network[@]} )); then
+        router 'sh -s' < "$here/assets/wifi/guest-mwan.sh"
+    fi
     router "uci set mwan3.default_v4.use_policy=$policy && uci commit mwan3 && /etc/init.d/mwan3 enable && /etc/init.d/mwan3 restart"
     touch "$state/mwan-configured"
 fi
@@ -114,6 +140,9 @@ done
 router 'uci commit dhcp && /etc/init.d/dnsmasq reload'
 nmcli connection modify br-lan ipv4.gateway 192.168.50.1 ipv4.dns 192.168.50.1 ipv4.route-metric 50 ipv4.never-default no
 nmcli device reapply br-lan
+if (( ${#wifi_network[@]} )); then
+    bash "$here/../../net-failover/linux/bootstrap.sh"
+fi
 install -m 755 "$here/assets/ftwan.sh" /usr/local/bin/ftwan
 bash "$here/setup-dashboard.sh" "$1"
 bash "$here/connection-info.sh"

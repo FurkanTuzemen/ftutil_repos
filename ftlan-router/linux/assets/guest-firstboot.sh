@@ -12,7 +12,7 @@ lan=$(port_for_mac 52:54:00:50:00:01) || exit 1
 vdsl=$(port_for_mac 52:54:00:50:00:02) || exit 1
 cell=$(port_for_mac 52:54:00:50:00:03) || exit 1
 
-# This guest has three dedicated adapters. No onboard switch or wireless interfaces.
+# Wi-Fi stays on the host. Its optional relay appears as another virtio NIC.
 cat >/etc/config/network <<EOF
 config interface 'loopback'
     option device 'lo'
@@ -34,8 +34,22 @@ config interface 'cell'
     option metric '20'
 EOF
 
+if wifi=$(port_for_mac 52:54:00:50:00:04); then
+    cat >>/etc/config/network <<EOF
+config interface 'wifibak'
+    option device '$wifi'
+    option proto 'static'
+    option ipaddr '172.29.253.2'
+    option netmask '255.255.255.252'
+    option gateway '172.29.253.1'
+    option metric '15'
+    list dns '172.29.253.1'
+EOF
+fi
+
 for zone in $(uci show firewall | sed -n "s/^\(firewall\.[^=]*\)\.name='wan'$/\1/p"); do
     uci add_list "$zone.network=cell"
+    [ -z "$wifi" ] || uci add_list "$zone.network=wifibak"
 done
 uci set system.@system[0].hostname='ftLanRouter'
 uci set dropbear.@dropbear[0].PasswordAuth='off'
