@@ -108,8 +108,12 @@ else
     bash "$SCRIPT_DIR/connection-info.sh" || true
 fi
 
-# Nudge only if no network is actually configured yet.
-if ! grep -qE '^[[:space:]]*[^#[:space:]]+\|' "$CONF_DIR/networks.conf" 2>/dev/null; then
+# Leave saved profiles to NetworkManager on hosts with a shared radio.
+. "$CONF_DIR/config"
+for override in "$CONF_DIR"/config.d/*.conf; do
+    [[ -f "$override" ]] && . "$override"
+done
+if [[ ${MANAGE_WIFI:-yes} == yes ]] && ! grep -qE '^[[:space:]]*[^#[:space:]]+\|' "$CONF_DIR/networks.conf" 2>/dev/null; then
     echo ""
     echo "  NEXT STEP: no WiFi networks are configured yet."
     echo "    sudo net-failover --scan                  # see what is in range"

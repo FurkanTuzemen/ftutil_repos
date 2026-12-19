@@ -1,0 +1,29 @@
+[Unit]
+Description=UpSnap Wake-on-LAN and WAN controls
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ftupsnap
+Group=ftupsnap
+WorkingDirectory=/var/lib/ftlan-upsnap
+StateDirectory=ftlan-upsnap
+StateDirectoryMode=0750
+Environment=HOME=/var/lib/ftlan-upsnap
+Environment=UPSNAP_PING_PRIVILEGED=false
+Environment=UPSNAP_SCAN_RANGE=192.168.50.0/24
+Environment="UPSNAP_WEBSITE_TITLE=ftLanPi"
+Environment="UPSNAP_INTERVAL=*/10 * * * * *"
+ExecStart=/usr/local/bin/upsnap serve --http=127.0.0.1:8090 --dir=/var/lib/ftlan-upsnap/pb_data
+Restart=on-failure
+RestartSec=3
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

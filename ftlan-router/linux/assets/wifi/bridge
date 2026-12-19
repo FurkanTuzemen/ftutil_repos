@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+br="br-ftwifi"
+if ! test -d /sys/class/net/$br/bridge; then
+    ip link add "$br" type bridge stp_state 0
+fi
+ip link set dev "$br" address 02:54:00:50:af:01
+sysctl -qw net.ipv6.conf.$br.disable_ipv6=1
+ip address replace 172.29.253.1/30 dev "$br"
+ip link set "$br" up
+# Apply the IPv4 guard and NAT in one transaction, even on a service restart.
+nft -f /etc/ftlan-wifi/relay.nft
+# Keep an explicit terminal route even when the station has no lease.
+ip -4 route replace unreachable default metric 32760 table 3099
+if ! ip -4 rule show | grep -Eq '^5100:.*iif br-ftwifi lookup 3099'; then
+    if ip -4 rule show | grep -q '^5100:'; then echo "Priority 5100 in use" >&2; exit 1; fi
+    ip -4 rule add pref 5100 iif "$br" lookup 3099
+fi
+sysctl -qw net.ipv4.conf.$br.forwarding=1

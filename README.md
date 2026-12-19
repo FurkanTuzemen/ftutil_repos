@@ -100,4 +100,6 @@ Run PowerShell as Administrator. Works on both Windows PowerShell 5.1 and PowerS
   (NetworkManager daemon on Linux; `netsh`/`Set-NetIPInterface` scheduled task
   on Windows). Ships a hardware-free Docker test suite for the failover logic.
 
+- [x] [`ftlan-router`](ftlan-router/README.md) — rebuild the Raspberry Pi 5 dual-WAN gateway with OpenWrt, VDSL/5G failover, an optional VDSL Wi-Fi relay, Tailscale, DHCP reservations and UpSnap Wake-on-LAN controls.
+
 More will be added following the same convention above.

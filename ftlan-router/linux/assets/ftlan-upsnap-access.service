@@ -1,0 +1,10 @@
+[Unit]
+Description=Forward tailnet clients to the UpSnap dashboard
+Requires=ftlan-upsnap.service
+After=ftlan-upsnap.service
+[Service]
+DynamicUser=yes
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8090
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes

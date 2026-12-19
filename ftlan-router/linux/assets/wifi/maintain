@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+
+# Only the selected NetworkManager profile and its 5 GHz clone may relay.
+wifi_ready() {
+    local active
+    active=$(nmcli -g GENERAL.CON-UUID device show wlan0) || return 1
+    grep -Fxq -- "$active" /etc/ftlan-wifi/profiles &&
+        ip -4 route show default dev wlan0 | grep -q 'via 192.168.1.1 '
+}
+
+# Re-establish routing after DHCP, Wi-Fi or firewall changes.
+state=unknown
+while :; do
+    if ! nft list chain ip ftlan_wifi forward >/dev/null 2>&1 ||
+       ! ip -4 rule show | grep -Eq '^5100:.*iif br-ftwifi lookup 3099' ||
+       ! ip -4 route show table 3099 | grep -q '^unreachable default ' ||
+       ! test -d /sys/class/net/br-ftwifi/bridge; then
+        /etc/ftlan-wifi/bridge
+    fi
+    if wifi_ready; then
+        if ! ip -4 route show table 3099 | grep -q '^default via 192.168.1.1 dev wlan0'; then
+            ip -4 route replace table 3099 default via 192.168.1.1 dev wlan0
+        fi
+        if [[ $(cat /proc/sys/net/ipv4/conf/wlan0/forwarding) != 1 ]]; then
+            sysctl -qw net.ipv4.conf.wlan0.forwarding=1
+        fi
+        if iw dev wlan0 get power_save | grep -q 'Power save: on'; then
+            iw dev wlan0 set power_save off || true
+        fi
+        next=available
+    else
+        ip route del table 3099 default via 192.168.1.1 dev wlan0 2>/dev/null || true
+        next=disconnected
+    fi
+    if [[ $state != "$next" ]]; then echo "VDSL Wi-Fi $next"; state=$next; fi
+    sleep 7
+done
