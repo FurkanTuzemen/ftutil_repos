@@ -273,6 +273,54 @@ assert_state "ethernet"
 assert_metric eth0 100
 assert_called "dev disconnect wlan0"
 
+# A tiny HTTP response may still arrive on a badly degraded wired path.
+scenario "large-packet loss respects the failure threshold and recovers at four replies"
+wifi_connected_to HomeAP
+set_scan HomeAP
+mkdir -p "$WORK/config.d"
+echo MANAGE_WIFI=no >"$WORK/config.d/router.conf"
+set_config FAIL_THRESHOLD=2
+set_probe wlan0 204
+echo 3 >"$MOCK_DIR/large_eth0"
+echo 4 >"$MOCK_DIR/large_wlan0"
+run_tick
+assert_metric eth0 unset
+set_config FAIL_THRESHOLD=1
+run_tick
+assert_state "wifi:HomeAP"
+assert_metric eth0 1000
+echo 4 >"$MOCK_DIR/large_eth0"
+run_tick
+assert_state ethernet
+assert_metric eth0 100
+assert_not_called "dev disconnect wlan0"
+
+scenario "both networks filter large ICMP"
+wifi_connected_to HomeAP
+set_probe wlan0 204
+set_config MANAGE_WIFI=no
+run_tick
+assert_state ethernet
+assert_metric eth0 100
+
+scenario "captive WiFi passes ICMP but must not displace working ethernet"
+wifi_connected_to HomeAP
+set_probe wlan0 302
+echo 5 >"$MOCK_DIR/large_wlan0"
+set_config MANAGE_WIFI=no
+run_tick
+assert_state ethernet
+assert_metric eth0 100
+
+scenario "leave relay association to NetworkManager during a complete outage"
+wifi_connected_to HomeAP
+set_config MANAGE_WIFI=no
+set_probe eth0 000
+run_tick
+assert_state offline
+assert_not_called "dev disconnect wlan0"
+assert_not_called "dev wifi list"
+
 echo ""
 echo "=============================================================="
 printf ' passed: %d   failed: %d\n' "$pass" "$fail"

@@ -19,10 +19,27 @@ Only the Pi's LAN port connects this network to the switch. Direct connections f
 | Component | Responsibility |
 | --- | --- |
 | NetworkManager | Attaches each physical adapter to its bridge by MAC address, including when Linux changes USB interface names after reboot. |
-| OpenWrt 25.12.6, KVM/libvirt | Runs with 2 virtual CPUs, 768 MiB RAM and 3 virtio NICs. Both WANs receive DHCP from their upstream routers. LAN leases default to .100–.249 for 12 hours. |
-| mwan3 | Probes two public IPv4 addresses per WAN. Three bad checks trigger failover and three good checks allow failback. In `auto` mode VDSL is primary. In `prefer5g` mode 5G is primary. Existing connections may reconnect when their public IP changes. |
+| OpenWrt 25.12.6, KVM/libvirt | Runs with 2 virtual CPUs, 768 MiB RAM and 3 virtio NICs, plus a fourth for the optional Wi-Fi relay. The two wired WANs receive DHCP from their upstream routers. LAN leases default to .100–.249 for 12 hours. |
+| mwan3 | Probes two public IPv4 addresses per WAN. The standard setup switches after three bad checks and returns after three good checks. The optional Wi-Fi setup also measures packet loss on wired VDSL. Existing connections may reconnect when their public IP changes. |
 | Tailscale | Provides remote access to the Pi and the dashboard while a working internet path exists. The Pi also retains its separately configured management Wi-Fi. |
 | UpSnap 5.7.3 | Sends wake packets on the switch LAN, discovers devices with nmap, and uses a restricted SSH key to select the WAN preference. PC status uses local ARP so a Windows ping firewall rule does not hide an awake PC. |
+
+## Optional VDSL Wi-Fi backup
+
+The Pi can reach the same VDSL gateway over 5 GHz Wi-Fi even when its
+USB Ethernet link drops packets. The VM sees a private, routed fourth NIC.
+Both VDSL paths share the DSL line. The SIM router supplies independent
+internet service when that line goes down.
+
+| Dashboard preference | First | Second | Third |
+| --- | --- | --- | --- |
+| VDSL first (`auto`) | VDSL Ethernet | VDSL Wi-Fi | Cellular 5G |
+| 5G first (`prefer5g`) | Cellular 5G | VDSL Ethernet | VDSL Wi-Fi |
+
+OpenWrt skips unavailable paths. The dashboard shows the selected preference.
+Run `sudo ftwan status` to see the active path.
+See [packet loss diagnosis and recovery](linux/RECOVERY.md) for the evidence,
+the changes and the remaining physical checks.
 
 Both uplinks depend on the Pi, its VM and the switch. A Keenetic outage leaves the independent 5G path available. Clients connected directly to an upstream router use that router. This configuration provides IPv4 failover. IPv6 failover and bandwidth bonding are outside its scope.
 

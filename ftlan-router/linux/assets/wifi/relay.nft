@@ -1,0 +1,24 @@
+add table ip ftlan_wifi
+delete table ip ftlan_wifi
+table ip ftlan_wifi {
+ chain dns {
+    type nat hook prerouting priority dstnat; policy accept;
+    iifname "br-ftwifi" ip saddr 172.29.253.2 ip daddr 172.29.253.1 meta l4proto { tcp, udp } th dport 53 dnat to 192.168.1.1
+ }
+ chain input {
+    type filter hook input priority filter - 10; policy accept;
+    iifname "br-ftwifi" ip daddr 172.29.253.1 icmp type echo-request accept
+    iifname "br-ftwifi" drop
+ }
+ chain forward {
+    type filter hook forward priority filter - 10; policy accept;
+    iifname "br-ftwifi" oifname "wlan0" ether saddr 52:54:00:50:00:04 ip saddr 172.29.253.2 ct state { new, established, related } counter accept
+    iifname "wlan0" oifname "br-ftwifi" ip daddr 172.29.253.2 ct state { established, related } counter accept
+    iifname { "wlan0", "br-ftwifi" } counter drop
+    oifname "br-ftwifi" counter drop
+ }
+ chain postrouting {
+    type nat hook postrouting priority srcnat - 5; policy accept;
+    iifname "br-ftwifi" oifname "wlan0" ip saddr 172.29.253.2 counter masquerade
+ }
+}

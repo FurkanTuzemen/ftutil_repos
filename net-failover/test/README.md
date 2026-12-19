@@ -36,6 +36,7 @@ Scenario state lives in a temp dir per test (`$MOCK_DIR`):
 | `connections` | `name:type:device:ssid` per NM profile |
 | `scan` | SSIDs currently in range |
 | `active_ssid` | which SSID is associated |
+| `large_<iface>` | replies to five 1,200-byte probes, including partial replies with a nonzero exit code |
 | `probe_<iface>` | HTTP status the mock `curl` returns for that interface |
 | `ping_<iface>` | `ok` / `fail` for the mock `ping` |
 | `connect_<ssid>` | `fail` to make association fail |

@@ -1,0 +1,14 @@
+[Unit]
+Description=Maintain ftLanRouter Wi-Fi backup routing
+After=ftlan-wifi-bridge.service NetworkManager.service
+Requires=ftlan-wifi-bridge.service
+PartOf=ftlan-wifi-bridge.service
+
+[Service]
+Type=simple
+ExecStart=/etc/ftlan-wifi/maintain
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -26,10 +26,13 @@ This daemon closes that gap.
 - **Per-interface reachability.** Probes are bound to a specific interface with
   `SO_BINDTODEVICE` (`curl --interface`, `ping -I`), so each link is judged on
   its own merits regardless of which one currently owns the default route.
-- **HTTP 204 is authoritative.** A non-204 answer means a captive portal or
-  walled garden and counts as offline. ICMP is only consulted when no probe URL
-  responded at all, which keeps a port-80-filtering uplink from being
-  misjudged.
+- **Check reachability.** HTTP 204 confirms a probe succeeded. If all HTTP
+  targets are silent, try ICMP. Redirects can indicate a captive portal.
+- **Compare delivery on Linux.** When Wi-Fi has IPv4, also check whether
+  Ethernet receives at least four of five 1,200-byte pings from any probe
+  target. Count poor delivery as a failure only if Wi-Fi passes both the
+  large-packet test and its normal reachability check. Networks that filter
+  ICMP on both paths keep the normal HTTP decision.
 - **Ethernet is demoted, not downed.** When the wire fails its probe, its
   default-route metric is raised above WiFi's (100 → 1000) via
   `nmcli device modify`, which is a runtime-only change that does not touch the
@@ -40,9 +43,11 @@ This daemon closes that gap.
 - **Failed networks cool down.** An SSID that won't associate, or associates
   without internet, is skipped for `SSID_COOLDOWN` seconds instead of being
   hammered.
-- **Recovery is automatic.** As soon as ethernet probes clean again, its metric
-  is restored and the radio is parked with `nmcli dev disconnect` (which also
-  stops NetworkManager from autoconnecting it back).
+- **Recovery is automatic.** Healthy Ethernet regains its preferred metric.
+  By default the daemon then parks Wi-Fi. Set `MANAGE_WIFI=no` for a shared
+  radio such as [ftLanRouter's relay](../ftlan-router/linux/RUNNING.md).
+  NetworkManager then owns association and reconnection throughout an outage.
+  The daemon still compares paths and adjusts the wired route metric.
 
 ## Linux
 
@@ -140,6 +145,7 @@ To remove: `.\uninstall.ps1` (add `-Purge` to delete the config too).
 |---|---|
 | `/usr/local/sbin/net-failover` | the daemon |
 | `/etc/net-failover/config` | tunables (intervals, probes, metrics) |
+| `/etc/net-failover/config.d/*.conf` | optional root-owned shell overrides loaded in filename order after the base config |
 | `/etc/net-failover/networks.conf` | your WiFi priority list, mode `0600` |
 | `/etc/systemd/system/net-failover.service` | unit, enabled at boot |
 | `/run/net-failover/state` | current state, for scripts to read |
