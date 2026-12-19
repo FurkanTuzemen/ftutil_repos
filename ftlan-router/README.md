@@ -34,9 +34,11 @@ internet service when that line goes down.
 | Dashboard preference | First | Second | Third |
 | --- | --- | --- | --- |
 | VDSL first (`auto`) | VDSL Ethernet | VDSL Wi-Fi | Cellular 5G |
-| 5G first (`prefer5g`) | Cellular 5G | VDSL Ethernet | VDSL Wi-Fi |
+| 5G first (`prefer5g`) | Wired cellular 5G | VDSL Wi-Fi | VDSL Ethernet |
 
-OpenWrt skips unavailable paths. The dashboard shows the selected preference.
+OpenWrt saves the selected preference and skips unavailable paths. With
+`prefer5g`, new connections return to wired 5G once its checks pass again.
+The dashboard shows the saved preference even during failover.
 Run `sudo ftwan status` to see the active path.
 See [packet loss diagnosis and recovery](linux/RECOVERY.md) for the evidence,
 the changes and the remaining physical checks.

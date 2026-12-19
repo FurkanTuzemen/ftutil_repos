@@ -30,10 +30,10 @@ set mwan3.wifi2=member
 set mwan3.wifi2.interface='wifibak'
 set mwan3.wifi2.metric='2'
 set mwan3.wifi2.weight='1'
-set mwan3.wifi3=member
-set mwan3.wifi3.interface='wifibak'
-set mwan3.wifi3.metric='3'
-set mwan3.wifi3.weight='1'
+set mwan3.wan3=member
+set mwan3.wan3.interface='wan'
+set mwan3.wan3.metric='3'
+set mwan3.wan3.weight='1'
 set mwan3.cell3=member
 set mwan3.cell3.interface='cell'
 set mwan3.cell3.metric='3'
@@ -42,6 +42,9 @@ delete mwan3.auto.use_member
 add_list mwan3.auto.use_member='wan1'
 add_list mwan3.auto.use_member='wifi2'
 add_list mwan3.auto.use_member='cell3'
-add_list mwan3.prefer5g.use_member='wifi3'
+delete mwan3.prefer5g.use_member
+add_list mwan3.prefer5g.use_member='cell1'
+add_list mwan3.prefer5g.use_member='wifi2'
+add_list mwan3.prefer5g.use_member='wan3'
 UCI
 uci commit mwan3

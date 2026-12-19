@@ -34,6 +34,7 @@ boot
 [ "$(uci get network.lan.device)" = eth8 ]
 [ "$(uci get firewall.external.network)" = cell ]
 [ "$(uci get mwan3.auto.use_member)" = 'wan1 cell2' ]
+[ "$(uci get mwan3.prefer5g.use_member)" = 'cell1 wan2' ]
 if uci -q get network.wifibak; then exit 1; fi
 echo 'PASS: original guest with three NICs'
 nic eth7 04
@@ -43,13 +44,27 @@ boot
 [ "$(uci get firewall.external.network)" = 'cell wifibak' ]
 ( . "$assets/wifi/guest-mwan.sh" )
 [ "$(uci get mwan3.auto.use_member)" = 'wan1 wifi2 cell3' ]
-[ "$(uci get mwan3.prefer5g.use_member)" = 'cell1 wan2 wifi3' ]
+[ "$(uci get mwan3.prefer5g.use_member)" = 'cell1 wifi2 wan3' ]
 [ "$(uci get mwan3.wan.check_quality)" = 1 ]
 [ "$(uci get mwan3.wan.size)" = 1200 ]
 [ "$(uci get mwan3.wan.count)" = 4 ]
-for pair in wan1:wan wifi2:wifibak cell3:cell cell1:cell wan2:wan wifi3:wifibak; do
+for pair in wan1:wan wifi2:wifibak cell3:cell cell1:cell wan3:wan; do
     member=${pair%:*}
     [ "$(uci get "mwan3.$member.interface")" = "${pair#*:}" ]
     [ "$(uci get "mwan3.$member.metric")" = "$(echo "$member" | tail -c 2)" ]
 done
 echo 'PASS: fourth NIC by MAC, WAN firewall zone, both policy orders and link quality'
+
+# Exercise the actual preference switch without locking or restarting live services.
+lock() { :; }
+mock_mwan3() { [ "$1" = restart ]; }
+sed 's|/etc/init.d/mwan3|mock_mwan3|g' "$assets/guest-wan.sh" > guest-wan
+for choice in 5g auto 5g; do
+    (export SSH_ORIGINAL_COMMAND="select-$choice"; . ./guest-wan)
+    [ -z "$(uci changes mwan3)" ]
+    (export SSH_ORIGINAL_COMMAND="is-$choice"; . ./guest-wan)
+done
+[ "$(uci get mwan3.default_v4.use_policy)" = prefer5g ]
+[ "$(uci get mwan3.prefer5g.use_member)" = 'cell1 wifi2 wan3' ]
+[ "$(uci get mwan3.auto.use_member)" = 'wan1 wifi2 cell3' ]
+echo 'PASS: saved 5G preference, Wi-Fi second, wired VDSL last after switching modes'

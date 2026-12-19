@@ -31,9 +31,9 @@ packets large enough to reproduce the problem.
 4. With the relay enabled, mwan3 sends four 1,200-byte probes per wired
    VDSL target. Its loss thresholds are 30% for failure and 25% for
    recovery, with two bad rounds to leave and four good rounds to return.
-   Both wired links start offline until checked. The normal preference
-   is wired VDSL, VDSL Wi-Fi, then cellular. The 5G preference moves cellular
-   to the front. New connections follow the healthy path.
+   Both wired links start offline until checked. In VDSL-first mode, the
+   order is wired VDSL, VDSL Wi-Fi, then cellular. New connections follow
+   the highest-priority healthy path.
 5. The Pi also compares large probes on its routed LAN and Wi-Fi. A small
    HTTP response can arrive even over a broken link. A healthy backup
    must return at least four of five 1,200-byte probes to a target before
@@ -42,6 +42,10 @@ packets large enough to reproduce the problem.
    link cycle, then verified five local replies, four external replies and
    HTTP 204 through `cell`. This restored a second working internet service.
    The cause of the cellular interruption remains unknown.
+7. We saved `prefer5g` so wired cellular comes first, VDSL Wi-Fi comes
+   second and the unreliable VDSL Ethernet path comes last. We confirmed
+   that a new LAN connection went through the cellular gateway and a
+   separate web request succeeded over the Wi-Fi backup.
 
 ## Recheck without changing the active policy
 

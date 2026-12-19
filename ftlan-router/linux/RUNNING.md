@@ -18,7 +18,7 @@ If the old card is unavailable, write an inventory using this format. Replace ev
 lan 02:11:22:33:44:01
 vdsl 02:11:22:33:44:02
 5g 02:11:22:33:44:03
-policy auto
+policy prefer5g
 device Office-PC 192.168.50.120 02:11:22:33:44:04
 ```
 
@@ -50,6 +50,12 @@ version of the bootstrap command.
 nmcli -f NAME,TYPE,DEVICE connection show
 sudo bash bootstrap.sh ~/ftlan-inventory.txt --wifi-profile 'saved VDSL profile name'
 ```
+
+For 5G first, check that the inventory contains `policy prefer5g`. The
+guest will prefer the wired SIM router, fall back to VDSL over Wi-Fi, and
+use VDSL Ethernet last. A saved `policy auto` selects VDSL Ethernet first.
+A later dashboard change persists on the guest. Export the inventory again
+after changing the preference to capture it for a future build.
 
 The installer records the original profile UUID locally, clones the connection
 as `ftlan-vdsl-5ghz`, prefers 5 GHz on the next association and keeps the
@@ -112,6 +118,10 @@ maintenance window select `auto`, unplug only the VDSL Ethernet cable and
 confirm a **new** client connection uses `wifibak`. Disconnect DSL at the
 modem to test cellular failover if mobile data is available. Restore the DSL
 line, then Ethernet, and verify return to each higher-priority healthy path.
+To check 5G first, select `sudo ftwan 5g` and confirm that `prefer5g` uses
+`cell`. Temporarily disconnect the 5G Ethernet cable during maintenance.
+With both VDSL paths healthy, `wifibak` should win. Reconnect 5G, confirm
+new connections return to `cell` and leave the intended preference selected.
 Repeat after a planned host reboot. See [the recovery guide](RECOVERY.md)
 for separate gateway and internet checks.
 
