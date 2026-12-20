@@ -14,7 +14,7 @@ cd "$work"
 cp "$1/relay.nft" .
 for file in bridge maintain; do
     sed -e "s|/etc/ftlan-wifi|$work|g" -e "s|^export PATH=|export PATH=$work:|" \
-        -e 's/^    sleep 7$/    break/' "$1/$file" > "$file"
+        -e "s|/run/ftlan-wifi-active|$work/active|" -e 's/^    sleep 7$/    break/' "$1/$file" > "$file"
 done
 chmod +x bridge maintain
 printf '%s\n' '#!/bin/sh' 'echo "$ACTIVE"' > nmcli
@@ -46,4 +46,37 @@ ip route del default via 192.168.1.1 dev wlan0
 ACTIVE=preferred ./maintain
 [[ $(ip -4 route show table 3099) == 'unreachable default metric 32760'* ]]
 echo 'PASS: repeated setup, DNS and NAT, profile guard, rule repair, gateway loss'
+
+echo cellular >cell-profile
+printf '%s\n' '#!/bin/sh' 'shift 4' 'exec "$@"' >setpriv
+chmod +x setpriv
+cat >upsnap-wan <<'EOF'
+#!/bin/sh
+echo "order $ORDER"
+echo 'online cell'
+echo 'active cell'
+EOF
+cat >nmcli <<'EOF'
+#!/bin/sh
+case "$1" in -g) echo "$ACTIVE";; -w) echo "$*" >>calls;; esac
+EOF
+chmod +x upsnap-wan
+./bridge
+./bridge
+export ORDER='cell wifibak cellwifi wan'
+ip route add default via 192.168.1.1 dev wlan0
+ACTIVE=preferred ./maintain
+[[ $(cat active) == wifibak && ! -f calls ]]
+ORDER='cell cellwifi wifibak wan' ACTIVE=preferred ./maintain
+grep -q 'up uuid cellular' calls
+ip route del default via 192.168.1.1 dev wlan0
+ip addr add 192.168.31.20/24 dev wlan0
+ip route add default via 192.168.31.1 dev wlan0
+ACTIVE=cellular ./maintain
+grep -q 'up uuid preferred' calls
+[[ $(cat active) == cellwifi ]]
+ip -4 route show table 3100 | grep -q '^default via 192.168.31.1 dev wlan0'
+[[ $(ip -4 route show table 3099) == 'unreachable default metric 32760'* ]]
+nft list chain ip ftlan_wifi dns | grep -q 'dnat to 192.168.31.1'
+echo 'PASS: cellular VLAN, radio priority, station changes and route isolation'
 TEST

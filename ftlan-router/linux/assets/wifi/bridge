@@ -18,3 +18,20 @@ if ! ip -4 rule show | grep -Eq '^5100:.*iif br-ftwifi lookup 3099'; then
     ip -4 rule add pref 5100 iif "$br" lookup 3099
 fi
 sysctl -qw net.ipv4.conf.$br.forwarding=1
+
+# VLAN 51 carries only the cellular router's Wi-Fi relay on the same guest NIC.
+if [[ -s /etc/ftlan-wifi/cell-profile ]]; then
+    vlan="br-ftwifi.51"
+    if [[ ! -e /sys/class/net/$vlan ]]; then
+        ip link add link "$br" name "$vlan" type vlan id 51
+    fi
+    sysctl -qw "net/ipv6/conf/$vlan/disable_ipv6=1"
+    ip address replace 172.29.253.5/30 dev "$vlan"
+    ip link set "$vlan" up
+    ip -4 route replace unreachable default metric 32760 table 3100
+    if ! ip -4 rule show | grep -Eq '^5101:.*iif br-ftwifi\.51 lookup 3100'; then
+        if ip -4 rule show | grep -q '^5101:'; then echo 'Priority 5101 in use' >&2; exit 1; fi
+        ip -4 rule add pref 5101 iif "$vlan" lookup 3100
+    fi
+    sysctl -qw "net/ipv4/conf/$vlan/forwarding=1"
+fi

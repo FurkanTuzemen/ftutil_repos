@@ -16,7 +16,18 @@ if [[ ! -f $key && -r /var/lib/ftlan-router/admin-key ]]; then
     hosts=/var/lib/ftlan-router/known_hosts
 fi
 ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" root@192.168.50.1 'sh -se' <<'GUEST'
-printf 'policy %s\n' "$(uci get mwan3.default_v4.use_policy)"
+policy=$(uci get mwan3.default_v4.use_policy)
+if [ "$policy" = ranked ]; then
+    printf 'policy ranked'
+    separator=' '
+    for member in $(uci get mwan3.ranked.use_member); do
+        printf '%s%s' "$separator" "$(uci get "mwan3.$member.interface")"
+        separator=-
+    done
+    printf '\n'
+else
+    printf 'policy %s\n' "$policy"
+fi
 for section in $(uci show dhcp | sed -n 's/^\(dhcp\.[^=]*\)=host$/\1/p'); do
     printf 'device %s %s %s\n' "$(uci get "$section.name")" "$(uci get "$section.ip")" "$(uci get "$section.mac")"
 done

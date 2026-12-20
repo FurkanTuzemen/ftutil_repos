@@ -24,22 +24,27 @@ Only the Pi's LAN port connects this network to the switch. Direct connections f
 | Tailscale | Provides remote access to the Pi and the dashboard while a working internet path exists. The Pi also retains its separately configured management Wi-Fi. |
 | UpSnap 5.7.3 | Sends wake packets on the switch LAN, discovers devices with nmap, and uses a restricted SSH key to select the WAN preference. PC status uses local ARP so a Windows ping firewall rule does not hide an awake PC. |
 
-## Optional VDSL Wi-Fi backup
+## Choose the internet priority in UpSnap
 
-The Pi can reach the same VDSL gateway over 5 GHz Wi-Fi even when its
-USB Ethernet link drops packets. The VM sees a private, routed fourth NIC.
-Both VDSL paths share the DSL line. The SIM router supplies independent
-internet service when that line goes down.
+In the [custom dashboard](linux/RUNNING.md#four-connections-in-upsnap),
+sign in as an administrator and open **Internet priority** on the home page.
+Drag a row or use its arrows. Select **Save order** to apply all four
+positions together. **Reset** discards unsaved changes. The active badge
+shows which connection OpenWrt currently uses for new traffic.
 
-| Dashboard preference | First | Second | Third |
-| --- | --- | --- | --- |
-| VDSL first (`auto`) | VDSL Ethernet | VDSL Wi-Fi | Cellular 5G |
-| 5G first (`prefer5g`) | Wired cellular 5G | VDSL Wi-Fi | VDSL Ethernet |
+| Preset | First | Second | Third | Fourth |
+| --- | --- | --- | --- | --- |
+| VDSL first (`auto`) | Wired VDSL | Wi-Fi VDSL | Wired 5G | Wi-Fi 5G |
+| 5G first (`prefer5g`) | Wired 5G | Wi-Fi VDSL | Wi-Fi 5G | Wired VDSL |
 
-OpenWrt saves the selected preference and skips unavailable paths. With
-`prefer5g`, new connections return to wired 5G once its checks pass again.
-The dashboard shows the saved preference even during failover.
-Run `sudo ftwan status` to see the active path.
+All 24 orders are supported. Each pair shares an upstream router and ISP.
+The Pi has one radio, so it connects to one Wi-Fi network at a time. The
+other shows **Standby** until the Pi selects it. A wireless handoff takes
+time to associate, get an address and pass internet checks.
+
+OpenWrt saves the selected order across restarts. Presets skip paths
+omitted from a two- or three-connection installation. Check `sudo ftwan status`
+for the active policy and its current path.
 See [packet loss diagnosis and recovery](linux/RECOVERY.md) for the evidence,
 the changes and the remaining physical checks.
 
