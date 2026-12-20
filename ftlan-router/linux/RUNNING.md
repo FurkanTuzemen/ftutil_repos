@@ -10,7 +10,7 @@ umask 077
 bash export-inventory.sh > ~/ftlan-inventory.tmp && mv ~/ftlan-inventory.tmp ~/ftlan-inventory.txt
 ```
 
-On your workstation, copy it off the Pi with `scp <pi-user>@<pi-address>:ftlan-inventory.txt .`. On a Pi rebuilt by this project, use `sudo bash export-inventory.sh` to read the root-owned guest key. The file contains the three physical adapters, the preference (`auto` or `prefer5g`), and one row per PC. It recreates the LAN settings and cards. New installations generate new passwords and keys and require Tailscale sign-in. Extra UpSnap users, schedules, historic logs and custom commands are outside the inventory.
+On your workstation, copy it off the Pi with `scp <pi-user>@<pi-address>:ftlan-inventory.txt .`. On a Pi rebuilt by this project, use `sudo bash export-inventory.sh` to read the root-owned guest key. The file contains the three physical adapters, the preference (`auto`, `prefer5g` or `ranked` with a full order), and one row per PC. It recreates the LAN settings and cards. New installations generate new passwords and keys and require Tailscale sign-in. Extra UpSnap users, schedules, historic logs and custom commands are outside the inventory.
 
 If the old card is unavailable, write an inventory using this format. Replace every example MAC address with the actual wired MAC. Use `ip -br link` on the Pi and unplug one USB adapter at a time to identify it. Each reserved address must be unique within `192.168.50.3–254`. The installer accepts an inventory with no device rows.
 
@@ -37,6 +37,51 @@ sudo bash bootstrap.sh ~/ftlan-inventory.txt
 Copy the inventory onto the new Pi before running the last command. If using a task branch before it has merged, switch the checkout to that branch first. Complete the Tailscale login URL when prompted. Bootstrap checks the adapter identities before taking over the ports, verifies the pinned ARM images, creates the VM disk once, starts the VM, installs the guest packages, reapplies DHCP reservations and creates the UpSnap records. The guest uses the non-Secure-Boot AAVMF firmware. The installer pins the guest SSH host key on first contact on the isolated switch LAN.
 
 If a download or Tailscale login is interrupted, rerun the same command on the replacement Pi. Keep its private state in `/var/lib/ftlan-router`. Reruns preserve credentials, VM disk and the WAN preference selected since installation. Adding device rows updates the corresponding reservations and cards. Removing a row does not delete an existing device. If replacing an adapter, update its role's MAC in the inventory before rerunning. Bootstrap detects the original hand-built VM and exits before adopting it. Test rebuilds on a spare card or Pi with an isolated switch.
+
+### Four connections in UpSnap
+
+Use the following bootstrap command in place of the basic one for a **fresh
+build**. The checked-in UpSnap extension adds an administrator-only editor
+to the existing home page. Build it on a workstation using Git, Go 1.27,
+Node 24 and pnpm 10. The build script checks the upstream revision, uses
+the frozen frontend dependencies, runs the Go order tests and cross-compiles
+for Linux arm64. See [the upstream license](../upsnap/UPSTREAM-LICENSE).
+
+```bash
+# From the repository root on the workstation
+bash ftlan-router/upsnap/build.sh
+scp ftlan-router/upsnap/upsnap-linux-arm64 <pi-user>@<pi-address>:ftutil_repos/ftlan-router/upsnap/
+```
+
+On the Pi, save one NetworkManager profile per router on `wlan0`. Both need
+a working default route and credentials available at boot. The cellular
+router must provide `192.168.31.1` as its gateway. Use the profile names
+below. Passphrases stay with NetworkManager.
+
+```bash
+cd ~/ftutil_repos/ftlan-router/linux
+chmod +x ../upsnap/upsnap-linux-arm64
+sudo bash bootstrap.sh ~/ftlan-inventory.txt \
+    --wifi-profile 'saved VDSL profile name' \
+    --cell-wifi-profile 'saved cellular profile name'
+```
+
+The VM carries VDSL Wi-Fi on its fourth adapter and cellular Wi-Fi on
+VLAN 51 of the same adapter. Reserve the resources described below and
+`br-ftwifi.51`, `172.29.253.4/30`, route table 3100 and rule priority 5101.
+Each path has separate NAT, gateway DNS and health checks. The inactive
+path has an unreachable route to keep probes from looping through the VM.
+The Pi favors the higher-ranked Wi-Fi profile. After six consecutive failed
+checks it tries the alternate. While a wired path is carrying traffic,
+it can retry the preferred station after five minutes. With an active
+wireless-only connection it avoids breaking that connection for a retry.
+
+The initial policy can be a preset or a custom order such as
+`policy ranked cell-wifibak-cellwifi-wan`. The names mean wired 5G,
+Wi-Fi VDSL, Wi-Fi 5G and wired VDSL respectively. Export the inventory
+again after a change to back up that order for reimaging. A standard
+upstream UpSnap binary lacks this editor. Rebuild the extension when
+upgrading UpSnap.
 
 ### Include a permanent Wi-Fi backup on a fresh build
 
@@ -89,7 +134,15 @@ tailscale ip -4
 
 After a scripted rebuild, open **http://<Pi-Tailscale-IP>:8090/** and sign in as `router-admin@ftlanpi.home.arpa`. Read the generated password privately with `sudo cat /var/lib/ftlan-router/upsnap-password`. On the original installation use its existing admin login and `~/.local/bin/ftwan`. The dashboard listens on loopback and the Pi's Tailscale address. From a LAN-only PC, use `ssh -N -L 8090:127.0.0.1:8090 <pi-user>@192.168.50.2`, then open **http://localhost:8090/**.
 
-The **WAN preference** cards select VDSL-first or 5G-first. The active card shows the preference selected. Check `ftwan status` to see which WAN currently carries traffic. A PC card's power button sends Wake-on-LAN to that PC. You can also use `wakeonlan -i 192.168.50.255 <wired-MAC>` on the Pi. If discovery returns nothing, verify that the PC is awake on this LAN, `nmap` is installed and `systemctl show ftlan-upsnap -p AmbientCapabilities` includes `CAP_NET_RAW`.
+On the custom dashboard, drag the **Internet priority** rows or tap the arrows
+and choose **Save order**. A higher row wins when healthy. **Active** marks the
+current path, **Online** indicates a working alternative and **Standby** marks
+the other wireless station. **Offline** paths are skipped. The standard
+UpSnap build uses two **WAN preference** preset cards. Running `ftwan 5g` or
+`ftwan auto` selects a preset and leaves custom mode. Check `ftwan status`
+to see which WAN currently carries traffic.
+
+A PC card's power button sends Wake-on-LAN to that PC. You can also use `wakeonlan -i 192.168.50.255 <wired-MAC>` on the Pi. If discovery returns nothing, verify that the PC is awake on this LAN, `nmap` is installed and `systemctl show ftlan-upsnap -p AmbientCapabilities` includes `CAP_NET_RAW`.
 
 Open **https://192.168.50.1/** for LuCI. The rebuilt guest's login is `root`; its password is in `/var/lib/ftlan-router/luci-password` on the Pi. For remote LuCI access, forward port 8443 with `ssh -N -L 8443:192.168.50.1:443 <pi-user>@<Pi-Tailscale-IP>` and open **https://localhost:8443/**. In LuCI, **Network → DHCP and DNS → Static Leases** manages reservations and **Services → Wake on LAN** sends wake packets over the LAN NIC. Leave each Windows Ethernet adapter on automatic DHCP.
 
@@ -113,14 +166,14 @@ sudo ftwan status
 ```
 
 The fourth NIC should be on `br-ftwifi`. With the saved profile active, expect
-a default via `192.168.1.1` on `wlan0` and an unreachable fallback. In a
+a default via `192.168.1.1` on `wlan0` when VDSL Wi-Fi is selected and an unreachable fallback. For cellular Wi-Fi check `ip -4 route show table 3100` for the route via `192.168.31.1`. In a
 maintenance window select `auto`, unplug only the VDSL Ethernet cable and
 confirm a **new** client connection uses `wifibak`. Disconnect DSL at the
 modem to test cellular failover if mobile data is available. Restore the DSL
 line, then Ethernet, and verify return to each higher-priority healthy path.
 To check 5G first, select `sudo ftwan 5g` and confirm that `prefer5g` uses
 `cell`. Temporarily disconnect the 5G Ethernet cable during maintenance.
-With both VDSL paths healthy, `wifibak` should win. Reconnect 5G, confirm
+With both VDSL paths healthy, `wifibak` should win under the 5G-first preset. Reconnect 5G, confirm
 new connections return to `cell` and leave the intended preference selected.
 Repeat after a planned host reboot. See [the recovery guide](RECOVERY.md)
 for separate gateway and internet checks.

@@ -58,7 +58,9 @@ echo 'PASS: fourth NIC by MAC, WAN firewall zone, both policy orders and link qu
 # Exercise the actual preference switch without locking or restarting live services.
 lock() { :; }
 mock_mwan3() { [ "$1" = restart ]; }
-sed 's|/etc/init.d/mwan3|mock_mwan3|g' "$assets/guest-wan.sh" > guest-wan
+sed -e '/^refresh_rules() (/,/^)/c\
+refresh_rules() { return 0; }' -e 's|/etc/init.d/mwan3|mock_mwan3|g' "$assets/guest-wan.sh" > guest-wan
+if grep -q '/lib/mwan3' guest-wan; then exit 1; fi
 for choice in 5g auto 5g; do
     (export SSH_ORIGINAL_COMMAND="select-$choice"; . ./guest-wan)
     [ -z "$(uci changes mwan3)" ]
@@ -68,3 +70,44 @@ done
 [ "$(uci get mwan3.prefer5g.use_member)" = 'cell1 wifi2 wan3' ]
 [ "$(uci get mwan3.auto.use_member)" = 'wan1 wifi2 cell3' ]
 echo 'PASS: saved 5G preference, Wi-Fi second, wired VDSL last after switching modes'
+
+( . "$assets/wifi/guest-cell.sh" )
+( . "$assets/wifi/guest-cell.sh" )
+[ "$(uci get network.cellwifi.device)" = eth7.51 ]
+[ "$(uci get firewall.external.network)" = 'cell wifibak cellwifi' ]
+[ "$(uci get mwan3.prefer5g.use_member)" = 'cell1 wifi2 cwifi3 wan4' ]
+[ "$(uci get mwan3.auto.use_member)" = 'wan1 wifi2 cell3 cwifi4' ]
+mwan3() {
+    case "$1" in
+        interfaces) printf ' interface cellwifi is online\n interface wan is offline\n';;
+        policies) printf 'ranked:\n cellwifi (100%%)\n';;
+    esac
+}
+for bad in cell-wan-cellwifi cell-cell-wan-wifibak wan-wifibak-foo-cell cell--wan-wifibak-cellwifi; do
+    if (export SSH_ORIGINAL_COMMAND="order-$bad"; . ./guest-wan); then exit 1; fi
+done
+[ "$(uci get mwan3.default_v4.use_policy)" = prefer5g ]
+for first in wan cell wifibak cellwifi; do
+    for second in wan cell wifibak cellwifi; do
+        [ "$first" != "$second" ] || continue
+        for third in wan cell wifibak cellwifi; do
+            [ "$third" != "$first" ] && [ "$third" != "$second" ] || continue
+            for fourth in wan cell wifibak cellwifi; do
+                case "$fourth" in "$first"|"$second"|"$third") continue;; esac
+                (export SSH_ORIGINAL_COMMAND="order-$first-$second-$third-$fourth"; . ./guest-wan)
+                [ "$(uci get mwan3.default_v4.use_policy)" = ranked ]
+                [ -z "$(uci changes mwan3)" ]
+                pos=0
+                for path in "$first" "$second" "$third" "$fourth"; do
+                    pos=$((pos+1))
+                    [ "$(uci get "mwan3.ft_$path.metric")" = "$pos" ]
+                    [ "$(uci get "mwan3.ft_$path.interface")" = "$path" ]
+                done
+                report=$(export SSH_ORIGINAL_COMMAND=status; . ./guest-wan)
+                echo "$report" | grep -Fxq "order $first $second $third $fourth"
+                echo "$report" | grep -Fxq 'active cellwifi'
+            done
+        done
+    done
+done
+echo 'PASS: VLAN, four-path failover, all 24 rankings, bad orders rejected'

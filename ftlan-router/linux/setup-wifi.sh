@@ -43,6 +43,22 @@ nmcli connection modify uuid "$preferred" connection.interface-name wlan0 \
     connection.autoconnect yes connection.autoconnect-priority 70 connection.autoconnect-retries 2
 
 install -d -m 0700 "$dest"
+if [[ -n ${2:-} ]]; then
+    cellular=$(nmcli -g connection.uuid connection show id "$2")
+    [[ $cellular =~ ^[a-fA-F0-9-]{36}$ && $cellular != "$original" && $cellular != "$preferred" ]] ||
+        die 'Select a distinct cellular Wi-Fi profile.'
+    [[ $(nmcli -g connection.type connection show uuid "$cellular") == 802-11-wireless ]] ||
+        die 'Select a saved cellular Wi-Fi connection.'
+    if [[ ! -s $dest/cell-profile ]]; then
+        if ip link show br-ftwifi.51 &>/dev/null || ip -4 rule show | grep -Eq '^5101:|lookup 3100($| )' ||
+           [[ -n $(ip -4 route show table 3100 2>/dev/null || true) ]]; then
+            die 'Cellular relay routing resources are in use.'
+        fi
+        printf '%s\n' "$cellular" > "$dest/cell-profile"
+    else
+        [[ $(cat "$dest/cell-profile") == "$cellular" ]] || die 'The cellular profile has changed.'
+    fi
+fi
 printf '%s\n' "$original" "$preferred" > "$dest/profiles"
 install -m 0755 "$assets/bridge" "$assets/maintain" "$dest/"
 install -m 0600 "$assets/relay.nft" "$dest/"

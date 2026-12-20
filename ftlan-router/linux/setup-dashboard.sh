@@ -4,20 +4,30 @@ here=$(cd "$(dirname "$0")" && pwd)
 source "$here/../../lib/linux/common.sh"
 source "$here/inventory.sh"
 require_root
+declare policy
+declare -a devices
 read_inventory "$1" || { echo 'Invalid inventory' >&2; exit 2; }
 state=/var/lib/ftlan-router
 data=/var/lib/ftlan-upsnap
 keys=/etc/ftlan-upsnap
 zip=$state/UpSnap_5.7.3_linux_arm64.zip
 digest=f04ff1d255c0b8cdb817e47db5dfd5edda987756e1542ef7aa8074f584277deb
-if [[ ! -e $zip ]] || ! printf '%s  %s\n' "$digest" "$zip" | sha256sum -c --status; then
+custom=$here/../upsnap/upsnap-linux-arm64
+if [[ ! -x $custom ]] && { [[ ! -e $zip ]] || ! printf '%s  %s\n' "$digest" "$zip" | sha256sum -c --status; }; then
     curl -fL --retry 3 https://github.com/seriousm4x/UpSnap/releases/download/5.7.3/UpSnap_5.7.3_linux_arm64.zip -o "$zip.partial"
     printf '%s  %s\n' "$digest" "$zip.partial" | sha256sum -c -
     mv "$zip.partial" "$zip"
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-unzip -p "$zip" upsnap > "$tmp/upsnap"
+if [[ -x $custom ]]; then
+    cp "$custom" "$tmp/upsnap"
+elif [[ -s /etc/ftlan-wifi/cell-profile || $policy == ranked ]]; then
+    echo 'Missing custom UpSnap build. See RUNNING.md.' >&2
+    exit 1
+else
+    unzip -p "$zip" upsnap > "$tmp/upsnap"
+fi
 if ! cmp -s "$tmp/upsnap" /usr/local/bin/upsnap; then
     install -m 755 "$tmp/upsnap" /usr/local/bin/upsnap.new
     mv /usr/local/bin/upsnap.new /usr/local/bin/upsnap

@@ -5,13 +5,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 source "$here/../../lib/linux/common.sh"
 source "$here/inventory.sh"
 require_root
-if [[ $# != 1 && ! ( $# == 3 && $2 == --wifi-profile && -n $3 ) ]]; then
-    echo "Usage: sudo $0 INVENTORY [--wifi-profile NAME]" >&2
+if [[ $# != 1 && ! ( ( $# == 3 || $# == 5 ) && $2 == --wifi-profile && -n $3 &&
+      ( $# == 3 || ( $4 == --cell-wifi-profile && -n $5 ) ) ) ]]; then
+    echo "Usage: sudo $0 INVENTORY [--wifi-profile NAME [--cell-wifi-profile NAME]]" >&2
     exit 2
 fi
 declare -A adapters
 declare -a devices
-declare policy
+declare policy ranking
 read_inventory "$1" || { echo 'Invalid router inventory. See RUNNING.md.' >&2; exit 2; }
 source /etc/os-release
 [[ $(uname -m) == aarch64 && ${VERSION_CODENAME:-} == trixie && -c /dev/kvm ]]
@@ -30,13 +31,31 @@ fi
 # three-port installation into a four-port one during a bootstrap rerun.
 wifi_network=()
 wifi_packages=()
-if [[ -s $state/wifi-profile || $# == 3 ]]; then
+if [[ $# == 5 || -s /etc/ftlan-wifi/cell-profile || $policy == ranked ]]; then
+    [[ -x $here/../upsnap/upsnap-linux-arm64 ]] || { echo 'Build the priority dashboard first. See RUNNING.md.' >&2; exit 1; }
+    if [[ $# == 5 && -e $state/mwan-configured && ! -s /etc/ftlan-wifi/cell-profile ]]; then
+        echo 'Use a fresh image to add the cellular Wi-Fi relay.' >&2
+        exit 1
+    fi
+fi
+if [[ -s $state/wifi-profile || $# -ge 3 ]]; then
     if [[ ! -s $state/wifi-profile ]] && { [[ -e $disk ]] || { command_exists virsh && virsh_sys dominfo "$vm" >/dev/null 2>&1; }; }; then
         echo 'The Wi-Fi relay must be selected before creating the guest image. See RUNNING.md.' >&2
         exit 1
     fi
     wifi_packages=(iw nftables iproute2 iputils-ping)
     wifi_network=(--network "bridge=br-ftwifi,model=virtio,mac=52:54:00:50:00:04")
+fi
+
+if [[ $policy == ranked ]]; then
+    expected=2
+    if (( ${#wifi_network[@]} )); then expected=3; fi
+    if [[ $# == 5 || -s /etc/ftlan-wifi/cell-profile ]]; then expected=4; fi
+    IFS=- read -ra ranked_links <<< "$ranking"
+    if (( ${#ranked_links[@]} != expected )); then
+        echo 'The saved ranking must match the supplied Wi-Fi profiles.' >&2
+        exit 2
+    fi
 fi
 
 # Resolve all three physical ports before changing any connection.
@@ -65,7 +84,7 @@ if ! tailscale ip -4 >/dev/null 2>&1; then
 fi
 umask 077
 if (( ${#wifi_network[@]} )); then
-    bash "$here/setup-wifi.sh" "${3:-}"
+    bash "$here/setup-wifi.sh" "${3:-}" "${5:-}"
 fi
 if [[ ! -f $state/admin-key ]]; then ssh-keygen -q -t ed25519 -N '' -f "$state/admin-key"; fi
 if [[ ! -s $state/luci-password ]]; then openssl rand -hex 20 > "$state/luci-password"; fi
@@ -128,8 +147,17 @@ if [[ ! -e $state/mwan-configured ]]; then
     router 'cat >/tmp/ftlan-mwan3 && mv /tmp/ftlan-mwan3 /etc/config/mwan3' < "$here/assets/mwan3.conf"
     if (( ${#wifi_network[@]} )); then
         router 'sh -s' < "$here/assets/wifi/guest-mwan.sh"
+        if [[ -s /etc/ftlan-wifi/cell-profile ]]; then
+            router 'sh -s' < "$here/assets/wifi/guest-cell.sh"
+            router 'ubus call network reload && /etc/init.d/firewall reload'
+        fi
     fi
-    router "uci set mwan3.default_v4.use_policy=$policy && uci commit mwan3 && /etc/init.d/mwan3 enable && /etc/init.d/mwan3 restart"
+    if [[ $policy == ranked ]]; then
+        router "SSH_ORIGINAL_COMMAND=order-$ranking sh -s" < "$here/assets/guest-wan.sh"
+    else
+        router "uci set mwan3.default_v4.use_policy=$policy && uci commit mwan3"
+    fi
+    router '/etc/init.d/mwan3 enable && /etc/init.d/mwan3 restart'
     touch "$state/mwan-configured"
 fi
 for entry in "${devices[@]}"; do
