@@ -19,7 +19,7 @@ cp "$here/WanPriority.svelte" frontend/src/lib/components/
 )
 cp -R frontend/build/. backend/pb_public/
 cd backend
-go test ./pb -run TestOrder
+go test ./pb -run 'TestOrder|TestSamples'
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath \
     -ldflags='-s -w -X github.com/seriousm4x/upsnap/pb.Version=5.7.3' -o "$out" .
 echo "Built $out"

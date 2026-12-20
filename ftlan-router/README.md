@@ -32,6 +32,11 @@ Drag a row or use its arrows. Select **Save order** to apply all four
 positions together. **Reset** discards unsaved changes. The active badge
 shows which connection OpenWrt currently uses for new traffic.
 
+Open the dashboard or choose **Refresh** for estimated download and upload
+speeds and average ping per online link. Each test transfers about 1.25 MiB
+per link. Background status updates skip the speed test. Offline and standby
+connections show dashes.
+
 | Preset | First | Second | Third | Fourth |
 | --- | --- | --- | --- | --- |
 | VDSL first (`auto`) | Wired VDSL | Wi-Fi VDSL | Wired 5G | Wi-Fi 5G |

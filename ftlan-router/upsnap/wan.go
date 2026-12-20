@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,7 +40,12 @@ func validOrder(links []string) bool {
 }
 
 func wanCall(ctx context.Context, command string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
+	limit := 22 * time.Second
+	if command == "measure" {
+		// Two paths per ISP, each with a 4 s ping and two 7 s transfers.
+		limit = 42 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	return exec.CommandContext(ctx, "/usr/local/bin/upsnap-wan", command).Output()
 }
@@ -70,6 +77,45 @@ func readWAN(ctx context.Context) (wanState, error) {
 		state.Radio = strings.TrimSpace(string(raw))
 	}
 	return state, nil
+}
+
+type wanSample struct {
+	Download *float64 `json:"download"`
+	Upload   *float64 `json:"upload"`
+	Ping     *float64 `json:"ping"`
+}
+
+func reading(value string) *float64 {
+	n, err := strconv.ParseFloat(value, 64)
+	if err != nil || n < 0 || math.IsNaN(n) || math.IsInf(n, 0) {
+		return nil
+	}
+	return &n
+}
+
+func parseSamples(output []byte) map[string]wanSample {
+	samples := make(map[string]wanSample)
+	for _, line := range strings.Split(string(output), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 5 || fields[0] != "sample" {
+			continue
+		}
+		switch fields[1] {
+		case "cell", "wan", "wifibak", "cellwifi":
+			samples[fields[1]] = wanSample{reading(fields[2]), reading(fields[3]), reading(fields[4])}
+		}
+	}
+	return samples
+}
+
+// Status polling and order changes must never start a metered transfer.
+func measureWAN(e *core.RequestEvent) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	output, err := wanCall(e.Request.Context(), "measure")
+	if err != nil {
+		return apis.NewInternalServerError("Connection tests unavailable. Try again shortly.", nil)
+	}
+	return e.JSON(http.StatusOK, parseSamples(output))
 }
 
 func wanHandler(e *core.RequestEvent) error {
