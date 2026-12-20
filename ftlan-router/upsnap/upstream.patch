@@ -2,9 +2,10 @@ diff --git a/backend/pb/pb.go b/backend/pb/pb.go
 index 7e8f55d..c2c61f5 100644
 --- a/backend/pb/pb.go
 +++ b/backend/pb/pb.go
-@@ -85,0 +86,2 @@ func StartPocketBase(distDirFS fs.FS) error {
+@@ -85,0 +86,3 @@ func StartPocketBase(distDirFS fs.FS) error {
 +		se.Router.GET("/api/upsnap/wan", wanHandler).Bind(apis.RequireSuperuserAuth())
 +		se.Router.POST("/api/upsnap/wan", wanHandler).Bind(apis.RequireSuperuserAuth())
++		se.Router.POST("/api/upsnap/wan/measure", measureWAN).Bind(apis.RequireSuperuserAuth())
 diff --git a/frontend/src/routes/+page.svelte b/frontend/src/routes/+page.svelte
 index fed7e2f..72cf719 100644
 --- a/frontend/src/routes/+page.svelte

@@ -33,3 +33,13 @@ func TestOrder(t *testing.T) {
 		t.Fatal(count)
 	}
 }
+
+func TestSamples(t *testing.T) {
+	got := parseSamples([]byte("sample cell 7.785 0.94 138.6\nsample wifibak - 4 12.125\nsample wan NaN -1 Inf\nsample other 1 2 3\nsample cellwifi 3\n"))
+	if len(got) != 3 || *got["cell"].Download != 7.785 || *got["cell"].Upload != 0.94 || *got["cell"].Ping != 138.6 {
+		t.Fatal(got)
+	}
+	if got["wifibak"].Download != nil || *got["wifibak"].Ping != 12.125 || got["wan"] != (wanSample{}) {
+		t.Fatal("Missing and invalid values must stay blank")
+	}
+}

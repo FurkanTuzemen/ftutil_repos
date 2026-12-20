@@ -10,7 +10,54 @@ saved_order() {
         uci get "mwan3.$m.interface"
     done
 }
+# Fixed, bounded probes. The dashboard never supplies a device, host or size.
+# Measure paths sharing one ISP sequentially to avoid splitting its bandwidth.
+transfer() (
+    link=$1 dev=$2 direction=$3
+    set -- curl -4 --interface "$dev" -fs --connect-timeout 4 --max-time 7 -o /dev/null
+    if [ "$direction" = down ]; then
+        bytes=1048576
+        data=$(mwan3 use "$link" "$@" --max-filesize "$bytes" \
+            -w 'sample %{http_code} %{size_download} %{time_starttransfer} %{time_total}\n' \
+            "https://speed.cloudflare.com/__down?bytes=$bytes" 2>/dev/null) || return 0
+    else
+        bytes=262144
+        data=$(head -c "$bytes" /dev/zero | mwan3 use "$link" "$@" --max-filesize 4096 \
+            -H 'Content-Type: application/octet-stream' --data-binary @- \
+            -w 'sample %{http_code} %{size_upload} %{time_pretransfer} %{time_starttransfer}\n' \
+            https://speed.cloudflare.com/__up 2>/dev/null) || return 0
+    fi
+    printf '%s\n' "$data" | awk -v size="$bytes" '
+        $1=="sample" && $2==200 && $3==size && $5>$4 {
+            printf "%.3f", size * 8 / (($5 - $4) * 1000000)
+        }'
+)
+
+probe_group() (
+    for link in "$@"; do
+        case " $online " in *" $link "*) ;; *) continue;; esac
+        dev=$(uci -q get "network.$link.device") || continue
+        # Ping before transferring data, so our own transfer cannot inflate RTT.
+        delay=$(mwan3 use "$link" ping -4 -q -I "$dev" -c 3 -W 1 -w 4 1.1.1.1 2>/dev/null |
+            awk '/^round-trip / {split($0,part," = "); split(part[2],ms,"/"); print ms[2]}')
+        down=$(transfer "$link" "$dev" down)
+        up=$(transfer "$link" "$dev" up)
+        printf 'sample %s %s %s %s\n' "$link" "${down:--}" "${up:--}" "${delay:--}"
+    done
+)
+
+measure() {
+    exec 9>/var/lock/ftupsnap-measure.lock
+    flock -n 9 || exit 75
+    online=$(mwan3 interfaces | awk '$1=="interface" && $4=="online" {printf "%s ",$2}')
+    probe_group cell cellwifi &
+    cellular=$!
+    probe_group wan wifibak
+    wait "$cellular"
+}
+
 case "$cmd" in
+    measure) measure; exit;;
     is-auto) [ "$(uci -q get mwan3.default_v4.use_policy)" = auto ]; exit;;
     is-5g) [ "$(uci -q get mwan3.default_v4.use_policy)" = prefer5g ]; exit;;
     status)

@@ -137,7 +137,23 @@ After a scripted rebuild, open **http://<Pi-Tailscale-IP>:8090/** and sign in as
 On the custom dashboard, drag the **Internet priority** rows or tap the arrows
 and choose **Save order**. A higher row wins when healthy. **Active** marks the
 current path, **Online** indicates a working alternative and **Standby** marks
-the other wireless station. **Offline** paths are skipped. The standard
+the other wireless station. **Offline** paths are skipped.
+
+Opening the priority panel, reloading the page or pressing **Refresh** runs
+one quick test per online link. Read **Download** and **Upload** in Mbps and
+**Ping** as the mean round-trip time of up to three replies from `1.1.1.1`.
+These are estimates from the router. A short sample can understate peak
+throughput, particularly on high-latency connections. A dash indicates an
+unavailable result. Check the test time before comparing links.
+
+The probes download 1 MiB from Cloudflare's speed test endpoint and upload
+256 KiB of generated zeros. Allow about 1.25 MiB plus protocol overhead per
+online link per test, including mobile data for a cellular link. The router
+binds the tests to their own interfaces and measures paths sharing an ISP
+one at a time. The 12-second status poll and saving a new order do not
+trigger traffic tests. Testing leaves the Wi-Fi association and order intact.
+
+The standard
 UpSnap build uses two **WAN preference** preset cards. Running `ftwan 5g` or
 `ftwan auto` selects a preset and leaves custom mode. Check `ftwan status`
 to see which WAN currently carries traffic.

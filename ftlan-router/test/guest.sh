@@ -111,3 +111,28 @@ for first in wan cell wifibak cellwifi; do
     done
 done
 echo 'PASS: VLAN, four-path failover, all 24 rankings, bad orders rejected'
+
+# No external traffic in tests. Use a private lock and deterministic probe data.
+sed 's|/var/lock/ftupsnap-measure.lock|./measure.lock|' guest-wan > guest-measure
+mwan3() {
+    if [ "$1" = interfaces ]; then
+        printf ' interface wan is offline\n interface wifibak is online\n interface cell is online\n interface cellwifi is connecting\n'
+        return
+    fi
+    echo "$*" >> queries
+    case "$*" in
+        'use cell ping '*|'use wifibak ping '*)
+            echo 'round-trip min/avg/max = 2.0/15.75/25.0 ms';;
+        'use cell curl '*__down*) return 28;;
+        'use wifibak curl '*__down*) echo 'sample 200 1048576 1.0 1.5';;
+        'use cell curl '*__up*)
+            [ "$(wc -c)" -eq 262144 ] && echo 'sample 200 262144 0.5 1.5';;
+        'use wifibak curl '*__up*) cat >/dev/null; echo 'sample 200 12 0.1 0.2';;
+        *) return 1;;
+    esac
+}
+(export SSH_ORIGINAL_COMMAND=measure; . ./guest-measure) > samples
+grep -Fxq 'sample cell - 2.097 15.75' samples
+grep -Fxq 'sample wifibak 16.777 - 15.75' samples
+[ "$(wc -l < queries)" -eq 6 ]
+echo 'PASS: speed units, average RTT, bounded upload, offline paths skipped, partial failures'
